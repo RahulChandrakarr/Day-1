@@ -14,12 +14,12 @@ import { AlertDot, useTapped } from "./nav-state";
 // Phones: no top bar, so each page starts at the top of the screen. A floating
 // bar at the bottom holds five slots: Home, Daily, the raised Add button (money,
 // to-do, note, health), Money, and Me. Me is your photo; it opens a menu with
-// the sections that don't get a tab (Health, Plan, Ask) and all of Settings.
+// the sections that don't get a tab (Health, Plan, Learn, Ask) and all of Settings.
 
 const TABS = ["/", "/daily", "/financial/daily"];
 const tabs = navItems.filter((item) => TABS.includes(item.href));
 // In the order the Me menu shows them
-const menuSections = ["/health/gym", "/plan", "/assistant", "/jobs", "/watch"].flatMap((href) =>
+const menuSections = ["/health/gym", "/plan", "/learn", "/assistant", "/jobs", "/watch"].flatMap((href) =>
   navItems.filter((item) => item.href === href),
 );
 // Pages that light up the Me tab
@@ -105,7 +105,7 @@ export default function MobileNav({
           <button
             type="button"
             onClick={() => setMenuOn(pathname)}
-            aria-label="Me: Health, Plan, Ask, Jobs, Watch and Settings"
+            aria-label="Me: Health, Plan, Learn, Ask, Jobs, Watch and Settings"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
             className={tabClass(meActive)}

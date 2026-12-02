@@ -2,6 +2,7 @@ import "server-only";
 import { generateText, tool } from "ai";
 import { z } from "zod";
 import { deleteDocument, updateDocument } from "@/app/(dashboard)/settings/actions";
+import { extractPages, modelReadable } from "@/lib/learn/extract";
 import { getDocuments } from "@/lib/profile-queries";
 import { answerModel, answerProviderOptions } from "../models";
 import {
@@ -13,7 +14,7 @@ import {
   type Domain,
 } from "./common";
 
-const MAX_READ_BYTES = 10 * 1024 * 1024;
+const MAX_READ_BYTES = 25 * 1024 * 1024;
 
 async function openDocument(ctx: Parameters<Domain["tools"]>[0], document: string) {
   const docs = await getDocuments();
@@ -33,11 +34,17 @@ async function openDocument(ctx: Parameters<Domain["tools"]>[0], document: strin
   if (doc.size > MAX_READ_BYTES) return failed("That file is too large to read.");
   const { data, error } = await ctx.supabase.storage.from("documents").download(doc.path);
   if (error || !data) return failed(error?.message ?? "Couldn't open the file.");
-  return {
-    doc,
-    bytes: new Uint8Array(await data.arrayBuffer()),
-    mediaType: doc.mime || data.type || "application/pdf",
-  };
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  const mediaType = doc.mime || data.type || "application/pdf";
+  // PDFs and photos go to the model as they are; Word, Excel, PowerPoint
+  // and text files as their text
+  if (modelReadable(mediaType)) return { doc, part: { type: "file" as const, data: bytes, mediaType, filename: doc.name } };
+  try {
+    const text = (await extractPages(bytes, mediaType, doc.name)).join("\n\n").slice(0, 200_000);
+    return { doc, part: { type: "text" as const, text: `<document>\n${text}\n</document>` } };
+  } catch (e) {
+    return failed(e instanceof Error ? e.message : "Couldn't read that file.");
+  }
 }
 
 export const documents: Domain = {
@@ -48,7 +55,7 @@ export const documents: Domain = {
     rename_document: "Updating the document…",
     delete_document: "Removing the document…",
   },
-  prompt: `DOCUMENTS (files they uploaded: IDs, bills, insurance, receipts, syllabi, photos)
+  prompt: `DOCUMENTS (files they uploaded: IDs, bills, insurance, receipts, syllabi, photos, and books or notes added in Learn, filed under the subject's name)
 - When they say they uploaded a file or ask about one, list_documents then read it. Use the file they just named. Do not assume it is a syllabus.
 - teach_from_document: only when they want to learn, quiz, or go through a study file. Stay faithful to what's written; if it isn't in the file, say so.
 - read_document: a fact from any file (a number, date, name, account detail).
@@ -104,7 +111,7 @@ export const documents: Domain = {
                   type: "text",
                   text: `Document: "${opened.doc.name}" (${opened.doc.folder}).\nQuestion: ${question}`,
                 },
-                { type: "file", data: opened.bytes, mediaType: opened.mediaType, filename: opened.doc.name },
+                opened.part,
               ],
             },
           ],
@@ -143,7 +150,7 @@ export const documents: Domain = {
                   type: "text",
                   text: `Document: "${opened.doc.name}" (${opened.doc.folder}).\nRequest: ${request}`,
                 },
-                { type: "file", data: opened.bytes, mediaType: opened.mediaType, filename: opened.doc.name },
+                opened.part,
               ],
             },
           ],

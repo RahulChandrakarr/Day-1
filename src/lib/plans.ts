@@ -28,6 +28,8 @@ export type PlanItem = {
   target_value: number | null;
   done: boolean;
   position: number;
+  // A page in the app the task opens, e.g. a Learn lesson
+  link?: string | null;
 };
 
 export type PlanProgress = {

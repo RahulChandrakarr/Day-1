@@ -27,7 +27,7 @@ export async function getPlanYear(year: number) {
     supabase
       .from("plan_items")
       .select(
-        "id, goal_id, level, period, title, notes, target_value, done, position, goal:plan_goals!inner(year)",
+        "id, goal_id, level, period, title, notes, target_value, done, position, link, goal:plan_goals!inner(year)",
       )
       .eq("goal.year", year)
       .order("position")
@@ -56,6 +56,7 @@ export async function getPlanYear(year: number) {
         target_value: num(i.target_value),
         done: i.done,
         position: i.position,
+        link: i.link,
       }),
     ),
     logs: (logs.data ?? []).map(
@@ -140,7 +141,7 @@ export async function getPlanDay(date: string) {
   const { data, error } = await supabase
     .from("plan_items")
     .select(
-      "id, goal_id, level, period, title, notes, target_value, done, position, goal:plan_goals(id, year, title, emoji, notes, target_value, unit, start_month, end_month, position)",
+      "id, goal_id, level, period, title, notes, target_value, done, position, link, goal:plan_goals(id, year, title, emoji, notes, target_value, unit, start_month, end_month, position)",
     )
     .eq("level", "day")
     .eq("period", date)
@@ -163,6 +164,7 @@ export async function getPlanDay(date: string) {
       target_value: num(row.target_value),
       done: row.done,
       position: row.position,
+      link: row.link,
     };
   });
   return { items, goals: [...goals.values()], goalCount: goalCount ?? 0 };

@@ -25,6 +25,7 @@ Sections:
 - plan: yearly/monthly/weekly/daily plans and goals, plan tasks, goal progress, notes (Plan → Notes), exam dates, study notes, generating a note / study prompt / plan
 - health: gym workouts and exercises, training plan, habits (smoking, reading…), weight, BMI, calories
 - finance: money, spending, income, categories, budgets/plans vs actual, borrowing and lending, savings and investments, EMIs
+- learn: courses in Learn, built from books or notes they uploaded there (English, Maths…): today's lesson, course progress, practice scores, weak spots, changing a study plan or schedule. Pick learn for anything about their daily lessons or a course
 - documents: uploaded files (syllabus/study PDFs in Study, plus Aadhaar, PAN, bills, insurance, receipts) and anything written inside them. Pick documents when they upload a file, ask about a syllabus, or want to learn/quiz from a file.
 - reports: daily / weekly / monthly reports or summaries, PDF downloads
 - settings: notifications/reminders, profile name, body details, light/dark mode, the assistant's own name, and facts the user shares about themselves ("my birthday is…", "my wife is…", "I'm allergic to…") — those are remembered, not Plan notes
@@ -164,6 +165,7 @@ Rules:
 - If known facts or recentChats are in the data, use them so the message feels like you know ${name} (a person, a goal, something they decided). Do not quote those notes, list them, or say "from our chat".
 - Money in ₹ with Indian grouping (₹1,23,456). Check the direction of any comparison (a bigger number is "up").
 - If there's little or no data, cheer them on and suggest one simple thing to start logging today.
+- If learning.todaysLessons has an undone lesson, put it in Aaj kar le with its minutes (e.g. "20 min English: Present perfect"). Mention a good or slipping score only if it's notable.
 - If planTasks exist, name the first undone task in Aaj kar le and use at most one short sentence from its note. Do not lecture, list a syllabus, or invent new models or news.
 - At most 1 emoji. Under 90 words. Never mention data formats.`;
 }

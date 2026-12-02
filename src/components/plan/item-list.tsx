@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 import { addItem, deleteItem, updateItem } from "@/app/(dashboard)/plan/actions";
 import { joinSpoken, ListeningBar, MicButton, useDictation } from "@/components/journal/voice-input";
@@ -151,6 +152,17 @@ export default function ItemList({
                     item.done ? "text-paper/60 line-through" : ""
                   }`}
                 />
+                {item.link && !pending && (
+                  // A task made by another page (a Learn lesson) opens it
+                  <Link
+                    href={item.link}
+                    className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      item.done ? "bg-paper/[0.06] text-paper/72" : "bg-ember text-on-ember hover:bg-ember-light"
+                    }`}
+                  >
+                    {item.done ? "Open" : "Start"}
+                  </Link>
+                )}
                 {item.target_value !== null && (
                   <span className="shrink-0 rounded-full bg-paper/[0.06] px-2.5 py-1 text-xs font-semibold tabular-nums text-paper/72">
                     {formatAmount(item.target_value, itemGoal?.unit ?? null)}

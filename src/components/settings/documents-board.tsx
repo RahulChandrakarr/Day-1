@@ -11,19 +11,14 @@ import {
 import Sheet from "@/components/ui/sheet";
 import { CardList, Empty, Field, inputClass, primaryButtonClass } from "@/components/ui/kit";
 import { formatShortDate } from "@/lib/finance";
+import { ACCEPT_FILES, fileIcon, fileType, MAX_FILE_BYTES, sizeText } from "@/lib/learn/files";
 import type { DocumentRow } from "@/lib/profile-queries";
 import { createClient } from "@/lib/supabase/client";
 
 const FOLDERS = ["Study", "ID", "Bills", "Insurance", "Receipts", "Medical", "Other"];
-const ACCEPT = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
-const MAX_BYTES = 10 * 1024 * 1024;
-
-const sizeText = (bytes: number) =>
-  bytes >= 1024 * 1024
-    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
-    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-
-const iconFor = (mime: string) => (mime === "application/pdf" ? "📄" : mime.startsWith("image/") ? "🖼️" : "📎");
+// Photos from an iPhone can be HEIC; everything Learn reads is accepted too
+const HEIC = ["image/heic", "image/heif"];
+const iconFor = fileIcon;
 
 export default function DocumentsBoard({
   userId,
@@ -256,6 +251,7 @@ function UploadSheet({
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [mime, setMime] = useState("");
   const [name, setName] = useState("");
   const [folder, setFolder] = useState(startFolder);
   const [newFolder, setNewFolder] = useState("");
@@ -272,11 +268,12 @@ function UploadSheet({
 
   function pick(picked: File | undefined) {
     if (!picked) return;
-    if (!ACCEPT.includes(picked.type))
-      return setError("Upload a PDF or a photo (JPG, PNG, WebP, HEIC).");
-    if (picked.size > MAX_BYTES) return setError("Files can be up to 10 MB.");
+    const type = HEIC.includes(picked.type) ? { mime: picked.type } : fileType(picked);
+    if ("error" in type) return setError(type.error ?? null);
+    if (picked.size > MAX_FILE_BYTES) return setError("Files can be up to 25 MB.");
     setError(null);
     setFile(picked);
+    setMime(type.mime);
     if (!name) setName(picked.name.replace(/\.[^.]+$/, ""));
   }
 
@@ -288,7 +285,7 @@ function UploadSheet({
     const path = `${userId}/${crypto.randomUUID()}.${ext}`;
     const { error: uploadError } = await createClient()
       .storage.from("documents")
-      .upload(path, file, { contentType: file.type });
+      .upload(path, file, { contentType: mime });
     if (uploadError) {
       setBusy(false);
       return setError(uploadError.message);
@@ -297,7 +294,7 @@ function UploadSheet({
       name: name || file.name,
       folder: newFolder.trim() || folder,
       path,
-      mime: file.type,
+      mime,
       size: file.size,
     });
     setBusy(false);
@@ -324,19 +321,19 @@ function UploadSheet({
           className="flex min-h-28 flex-col items-center justify-center gap-1 rounded-card border border-dashed border-paper/20 px-4 py-5 text-center transition hover:border-ember/60"
         >
           <span className="text-3xl" aria-hidden>
-            {file ? iconFor(file.type) : "⬆️"}
+            {file ? iconFor(mime) : "⬆️"}
           </span>
           <span className="max-w-full truncate text-sm font-medium">
-            {file ? file.name : "Choose a PDF or photo"}
+            {file ? file.name : "Choose a PDF, photo, Word, Excel or text file"}
           </span>
           <span className="text-xs text-paper/65">
-            {file ? sizeText(file.size) : "Up to 10 MB"}
+            {file ? sizeText(file.size) : "Up to 25 MB"}
           </span>
         </button>
         <input
           ref={input}
           type="file"
-          accept={ACCEPT.join(",")}
+          accept={`${ACCEPT_FILES},${HEIC.join(",")}`}
           className="hidden"
           onChange={(e) => {
             pick(e.target.files?.[0]);

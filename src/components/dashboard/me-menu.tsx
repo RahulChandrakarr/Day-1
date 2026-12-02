@@ -9,7 +9,7 @@ import { isActive, logoutIcon, usersIcon, type NavItem } from "./nav";
 import { AlertDot } from "./nav-state";
 
 // Phones: what opens from Me, the photo at the end of the tab bar. The sections
-// without a tab of their own sit on top as tiles (Health, Plan, Ask); under
+// without a tab of their own sit on top as tiles (Health, Plan, Learn, Ask); under
 // them is the same list as the Settings sidebar, then Users for admins, then
 // Sign out.
 export default function MeMenu({

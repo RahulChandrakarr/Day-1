@@ -98,6 +98,19 @@ export const navItems: NavItem[] = [
     ),
   },
   {
+    href: "/learn",
+    label: "Learn",
+    short: "Learn",
+    description: "Your tutor for any book or file.",
+    icon: (
+      <svg {...iconProps}>
+        <path d="M2 9l10-5 10 5-10 5z" />
+        <path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
+        <path d="M22 9v6" />
+      </svg>
+    ),
+  },
+  {
     href: "/watch",
     label: "Watch",
     short: "Watch",

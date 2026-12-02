@@ -12,6 +12,7 @@ import { daily } from "./daily";
 import { documents } from "./documents";
 import { finance, financeBriefingContext, financeSnapshot } from "./finance";
 import { health } from "./health";
+import { learn, learnBriefingContext } from "./learn";
 import { plan } from "./plan";
 import { reports } from "./reports";
 import { settings } from "./settings";
@@ -25,6 +26,7 @@ export const SECTIONS = {
   plan,
   health,
   finance,
+  learn,
   documents,
   reports,
   settings,
@@ -55,12 +57,13 @@ export { financeSnapshot };
 // Everything the morning check-in talks about: today, how yesterday went, and money.
 export async function buildBriefingContext(supabase: Supabase) {
   const today = todayISO();
-  const [card, yesterday, finance, memories, chats] = await Promise.all([
+  const [card, yesterday, finance, memories, chats, learning] = await Promise.all([
     todayCard(today),
     getJournalEntry(addDays(today, -1)),
     financeBriefingContext(supabase),
     getMemories(supabase, 20).catch(() => []),
     getChatSummaries(supabase, 6).catch(() => []),
+    learnBriefingContext(supabase, today).catch(() => null),
   ]);
   const { entry } = yesterday;
   return {
@@ -79,5 +82,6 @@ export async function buildBriefingContext(supabase: Supabase) {
       title,
       summary: summary.slice(0, 400),
     })),
+    ...(learning ? { learning } : {}),
   };
 }

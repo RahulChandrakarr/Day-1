@@ -41,6 +41,8 @@ const PLANISH =
   /परीक्षा|नोट|प्लान|\b(exam|exams|notes?|study plan|revision|flashcards?|study prompt|make (a |the )?plan|create (a |the )?plan|add (a |the )?plan|write (a |the )?note|save (a |the )?note|generate (a |the )?(note|notes|plan|prompt))\b/i;
 const DOCSISH =
   /syllabus|पाठ्यक्रम|सिलेबस|I've uploaded|i have uploaded|uploaded "|study file|from (the |my )?(syllabus|pdf|document|file)|read (the |my )?(syllabus|pdf|document)|quiz me|teach me|explain .{0,40}(syllabus|unit|chapter|module|file)|what('s| is) (in |on )?(unit|chapter|module)|unit \d|chapter \d/i;
+const LEARNISH =
+  /\b(lessons?|my course|courses?|practice session|study today|what (do|should) i (study|learn)|learning plan|study schedule)\b/i;
 const TABLEISH =
   /तालिका|टेबल|(?:\b(?:make|generate|create|build|show|give|draw|put)\b.{0,48}\b(?:table|spreadsheet)\b)|(?:\b(?:table|spreadsheet)\s+of\b)|(?:\b(?:in|as)\s+a\s+table\b)/i;
 
@@ -89,6 +91,7 @@ export async function routeMessage(
   const watch: Section[] = allowed.includes("watch") ? ["watch"] : [];
   const plan: Section[] = allowed.includes("plan") ? ["plan"] : [];
   const documents: Section[] = allowed.includes("documents") ? ["documents"] : [];
+  const learn: Section[] = allowed.includes("learn") ? ["learn"] : [];
   if (looksLikeSong(text) && world.length && !looksLikeWatch(text)) {
     return { sections: world, customQuery: false, detail: "full" };
   }
@@ -103,6 +106,8 @@ export async function routeMessage(
   const fallback: RouteDecision = {
     sections: looksLikeDocuments(text) && documents.length
       ? [...documents, ...(looksLikePlan(text) ? plan : [])]
+      : LEARNISH.test(text.trim()) && learn.length
+      ? learn
       : looksLikePlan(text) && plan.length
       ? plan
       : looksLikeWatch(text) && watch.length
@@ -164,6 +169,9 @@ export async function routeMessage(
     }
     if (looksLikeDocuments(text) && documents.length && !sections.includes("documents")) {
       sections.push("documents");
+    }
+    if (LEARNISH.test(text.trim()) && learn.length && !sections.includes("learn")) {
+      sections.push("learn");
     }
     if (WORLDISH.test(text.trim()) && world.length && !sections.includes("world")) {
       sections.push("world");

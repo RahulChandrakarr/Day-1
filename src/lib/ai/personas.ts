@@ -6,6 +6,7 @@ export const PERSONA_SECTIONS = [
   { value: "plan", label: "Plans & notes" },
   { value: "health", label: "Gym, habits & body" },
   { value: "finance", label: "Money" },
+  { value: "learn", label: "Learning" },
   { value: "documents", label: "Documents" },
   { value: "reports", label: "Reports" },
   { value: "settings", label: "Settings" },
