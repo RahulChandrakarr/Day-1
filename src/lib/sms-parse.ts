@@ -15,28 +15,42 @@ export type ParsedSms = {
 };
 
 // "INR 1,745.00", "Rs.3500", "Rs 28,000.50", "₹1,234"
-const AMOUNT = /(?:inr|rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i;
+// "₹2 lakh" and "Rs 5 crore" are adverts, never an alert: such an amount is skipped
+const AMOUNT = /(?:inr|rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)(?![\d,])(?!\s*(?:lakhs?|lacs?|crores?|cr|k)\b)/i;
 
-// Said of money leaving: debited, spent, withdrawn, paid, sent
-const DEBIT = /\b(debit(?:ed)?|spent|withdrawn|paid|sent|purchase)\b/i;
-// Said of money arriving: credited, received, deposited
-const CREDIT = /\b(credit(?:ed)?|received|deposited|refund(?:ed)?)\b/i;
+// Said of money leaving: debited, spent, withdrawn, paid, sent, "card used for"
+const DEBIT = /\b(debit(?:ed)?|spent|withdrawn|paid|sent|purchase|used\s+for)\b/i;
+// Said of money arriving: credited, received, deposited. "Credit card" and
+// "credit limit" name a card, not money arriving: a card spend would
+// otherwise read as income
+const CREDIT = /\b(credit(?:ed)?(?!\s+(?:card|limit))|received|deposited|refund(?:ed)?)\b/i;
 
 // "A/c XX1234", "a/c no. XXXXXX1234", "A/C **5678", "account ending 1234"
 const ACCOUNT =
   /(?:a\/c|ac|acct|account)\s*(?:no\.?|number)?\s*[:\-]?\s*[xX*•]{0,12}(\d{3,6})\b|ending\s+(?:with\s+)?(\d{3,6})\b/i;
 
-// "UPI Ref 123456789012", "Ref No. 1234", "txn id 998877", "IMPS/P2A/123"
+// "UPI Ref 123456789012", "Ref No. 1234", "txn id 998877", "IMPS/P2A/123",
+// "reference number is 6345…". A reference always has a digit in it, which
+// keeps a word like "number" from being read as one.
 const REFERENCE =
-  /(?:upi(?:\/| )?ref(?:erence)?(?:\s*no\.?)?|ref(?:erence)?\s*(?:no\.?|id)?|txn\s*(?:id|no\.?)|transaction\s*id)\s*[:\-]?\s*([A-Za-z0-9]{4,30})/i;
+  /(?:upi(?:\/| )?ref(?:erence)?(?:\s*(?:no\.?|number))?|ref(?:erence)?\s*(?:no\.?|number|id)?|txn\s*(?:id|no\.?)|transaction\s*id)\s*(?:is\s+)?[:\-]?\s*(?=[A-Za-z]*\d)([A-Za-z0-9]{4,30})/i;
 
-// Who the money went to or came from
+// Who the money went to or came from. A name stops at the next "to" or "from",
+// so "from account 4321 to VPA swiggy@icici" yields the account and the payee
+// as separate candidates instead of one run-on name.
 const TO_FROM =
-  /\b(?:to|towards|at|from|by)\s+(?:vpa\s+)?([A-Za-z0-9@._\- &']{3,60}?)(?=\s*[(),.;]|\s+(?:on|ref|upi|txn|avl|bal|a\/c|dated)\b|\s*$)/gi;
+  /\b(?:to|towards|at|from|by)\s+(?:vpa\s+)?([A-Za-z0-9@._\- &']{3,60}?)(?=\s*[(),.;]|\s+(?:on|ref|upi|txn|avl|bal|a\/c|dated|to|from|by|via|in\s+your)\b|\s*$)/gi;
 
-// "on 02-10-26", "on 02/10/2026", "on 02Oct26", "on 02-Oct-2026"
+// Words that follow "to" or "from" without being a payee: "debited from your
+// account", "we wish to inform you", "by NEFT"
+const NOT_A_PAYEE =
+  /^(?:account|acct|a\/c|ac|your|you|inform|the|card|neft|imps|rtgs|upi|mobile|beneficiary)\b/i;
+
+// "on 02-10-26", "on 02/10/2026", "on 02Oct26", "on 02-Oct-2026", and the
+// month-first "on Dec 09, 2026" that card alert emails use
 const DATE_NUMERIC = /\bon\s+(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})\b/i;
 const DATE_NAMED = /\bon\s+(\d{1,2})[-\s]?([A-Za-z]{3})[-\s]?(\d{2,4})\b/i;
+const DATE_MONTH_FIRST = /\bon\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 // Messages that mention money but aren't a transaction
@@ -53,6 +67,13 @@ function readDate(text: string, today: string): string | null {
       const year = Number(named[3].length === 2 ? `20${named[3]}` : named[3]);
       return `${year}-${pad(month + 1)}-${pad(Number(named[1]))}`;
     }
+  }
+  const monthFirst = DATE_MONTH_FIRST.exec(text);
+  if (monthFirst) {
+    const month = MONTHS.indexOf(monthFirst[1].toLowerCase());
+    const day = Number(monthFirst[2]);
+    if (month >= 0 && day >= 1 && day <= 31)
+      return `${monthFirst[3]}-${pad(month + 1)}-${pad(day)}`;
   }
   const numeric = DATE_NUMERIC.exec(text);
   if (numeric) {
@@ -76,6 +97,10 @@ function tidyMerchant(raw: string | undefined) {
   if (text.length < 3 || /^[\d.,]+$/.test(text)) return null;
   // "debited by Rs.90 ... to PANI PURI": an amount is not a payee
   if (/^(?:inr|rs\.?|₹)\b/i.test(text)) return null;
+  // "to inform you that INR 25,000": a sentence with an amount in it isn't a name
+  if (NOT_A_PAYEE.test(text) || /\b(?:inr|rs\.?)\s*\d|₹\s*\d/i.test(text)) return null;
+  // "from Kotak Bank AC X4321", "From HDFC Bank": the person's own account
+  if (/\b(?:a\/c|ac|acct|account)\s*(?:no\.?)?\s*[xX*•]*\d{3,}|\bbank$/i.test(text)) return null;
   return text.slice(0, 120);
 }
 

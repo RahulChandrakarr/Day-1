@@ -478,3 +478,64 @@ export async function ignoreInboxItem(id: string): Promise<{ ok: boolean; error?
   refresh();
   return { ok: true };
 }
+
+// Says what an automatically recorded payment was for. The words replace the
+// "who · when" description the entry was given; leaving them empty keeps it.
+export async function notePayment(
+  inboxId: string,
+  note: string,
+  categoryId: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!uuid.test(inboxId)) return { ok: false, error: "Unknown payment." };
+  const text = note.trim();
+  if (text.length > 200) return { ok: false, error: "Keep it under 200 characters." };
+  if (categoryId && !uuid.test(categoryId)) return { ok: false, error: "Invalid category." };
+  if (!text && !categoryId) return { ok: false, error: "Write what it was for, or pick a category." };
+
+  const supabase = await authedClient();
+  const { data: item } = await supabase
+    .from("finance_inbox")
+    .select("transaction_id")
+    .eq("id", inboxId)
+    .maybeSingle<{ transaction_id: string | null }>();
+  if (!item?.transaction_id) return { ok: false, error: "That entry is gone." };
+
+  const { data, error } = await supabase
+    .from("finance_transactions")
+    .update({ ...(text ? { description: text } : {}), ...(categoryId ? { category_id: categoryId } : {}) })
+    .eq("id", item.transaction_id)
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: "That entry is gone." };
+
+  await supabase.from("finance_inbox").update({ ask_until: null }).eq("id", inboxId);
+  refresh();
+  return { ok: true };
+}
+
+// "Not a payment": removes the entry a bank alert created and stops asking
+export async function removePayment(inboxId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!uuid.test(inboxId)) return { ok: false, error: "Unknown payment." };
+  const supabase = await authedClient();
+  const { data: item } = await supabase
+    .from("finance_inbox")
+    .select("transaction_id, auto_entered")
+    .eq("id", inboxId)
+    .maybeSingle<{ transaction_id: string | null; auto_entered: boolean }>();
+  if (!item) return { ok: false, error: "That entry is gone." };
+
+  if (item.transaction_id && item.auto_entered) {
+    const { error } = await supabase
+      .from("finance_transactions")
+      .delete()
+      .eq("id", item.transaction_id);
+    if (error) return { ok: false, error: error.message };
+  }
+  await supabase
+    .from("finance_inbox")
+    .update({ status: "ignored", ask_until: null })
+    .eq("id", inboxId);
+  refresh();
+  await refreshSpendPin();
+  return { ok: true };
+}

@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { companyKey, type JobStage } from "./job-mail";
 import type { JobListing, JobSave, JobSource, JobStatus } from "./jobs";
 
 const COLUMNS =
@@ -92,4 +93,80 @@ export async function findSaved(
     .maybeSingle<JobSave>();
   if (error) throw new Error(error.message);
   return data;
+}
+
+// Job application email found in the linked mailbox
+export type JobReply = {
+  id: string;
+  stage: JobStage;
+  company: string | null;
+  role: string | null;
+  from_name: string | null;
+  subject: string;
+  snippet: string | null;
+  link: string | null;
+  received_at: string;
+};
+
+// Replies from companies (kind reply) or openings someone wrote about (kind
+// lead) that haven't been dismissed yet, newest first
+export async function getJobReplies(kind: "reply" | "lead" = "reply"): Promise<JobReply[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("job_mail")
+    .select("id, stage, company, role, from_name, subject, snippet, link, received_at")
+    .eq("kind", kind)
+    .eq("status", "new")
+    .order("received_at", { ascending: false })
+    .limit(12)
+    .returns<JobReply[]>();
+  if (error) return [];
+  return data ?? [];
+}
+
+export type AppliedCompany = {
+  company: string;
+  roles: string[];
+  applications: number;
+  lastApplied: string;
+  // What the company last wrote back about, if it has
+  reply: { stage: JobStage; at: string; link: string | null } | null;
+};
+
+// Where the person has applied, from application receipts in the mailbox,
+// most recent first, with any reply that came back
+export async function getAppliedCompanies(): Promise<AppliedCompany[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("job_mail")
+    .select("kind, stage, company, role, link, received_at")
+    .not("company", "is", null)
+    .order("received_at", { ascending: true })
+    .limit(2000)
+    .returns<
+      { kind: "applied" | "reply"; stage: JobStage; company: string; role: string | null; link: string | null; received_at: string }[]
+    >();
+  if (error) return [];
+  const byKey = new Map<string, AppliedCompany>();
+  for (const row of data ?? []) {
+    const key = companyKey(row.company) || row.company.toLowerCase();
+    let entry = byKey.get(key);
+    if (!entry) {
+      if (row.kind !== "applied") continue;
+      entry = { company: row.company, roles: [], applications: 0, lastApplied: row.received_at, reply: null };
+      byKey.set(key, entry);
+    }
+    if (row.kind === "applied") {
+      entry.applications += 1;
+      entry.lastApplied = row.received_at;
+      if (row.role && !entry.roles.includes(row.role)) entry.roles.push(row.role);
+    } else entry.reply = { stage: row.stage, at: row.received_at, link: row.link };
+  }
+  return [...byKey.values()].sort((a, b) => b.lastApplied.localeCompare(a.lastApplied));
+}
+
+export async function dismissJobMail(id: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("job_mail").update({ status: "seen" }).eq("id", id);
+  if (error) throw new Error(error.message);
 }

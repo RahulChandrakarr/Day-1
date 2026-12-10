@@ -7,11 +7,19 @@ import { Client } from "pg";
 // pass the user id from the verified session (requireProfile), never from the
 // browser, and nothing returned to the browser may include the secret.
 
-export type Provider = "splitwise" | "freelancer" | "upwork" | "youtube" | "instagram";
+export type Provider =
+  | "splitwise"
+  | "freelancer"
+  | "upwork"
+  | "youtube"
+  | "instagram"
+  | "email"
+  | "github";
 
 export type IntegrationKey = {
   secret: string;
   accountName: string | null;
+  accountId: string | null;
   connectedAt: string;
 };
 
@@ -36,7 +44,7 @@ function connectionString() {
   return url;
 }
 
-async function withDatabase<T>(work: (client: Client) => Promise<T>): Promise<T> {
+export async function withDatabase<T>(work: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({
     connectionString: connectionString(),
     ssl: { rejectUnauthorized: false },
@@ -57,9 +65,10 @@ export async function getIntegrationKey(
     const { rows } = await client.query<{
       secret: string;
       account_name: string | null;
+      account_id: string | null;
       connected_at: Date;
     }>(
-      `select secret, account_name, connected_at
+      `select secret, account_name, account_id, connected_at
        from private.integration_keys where user_id = $1 and provider = $2`,
       [userId, provider],
     );
@@ -68,6 +77,7 @@ export async function getIntegrationKey(
       ? {
           secret: row.secret,
           accountName: row.account_name,
+          accountId: row.account_id,
           connectedAt: row.connected_at.toISOString(),
         }
       : null;

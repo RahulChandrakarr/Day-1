@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import BankAccounts from "@/components/finance/bank-accounts";
 import InboxCard from "@/components/finance/inbox-card";
+import PaymentNotes from "@/components/finance/payment-notes";
 import { Card, Rail, Stack } from "@/components/ui/kit";
 import { CategoryBars } from "@/components/finance/charts";
 import PeriodNav from "@/components/finance/period-nav";
@@ -23,16 +25,24 @@ import {
   getEmis,
   getInbox,
   getInboxToken,
+  getPaymentAsks,
   getInvestmentEntries,
   getTransactions,
   getTransfers,
 } from "@/lib/finance-queries";
+import { requireProfile } from "@/lib/auth";
+import { syncEmailInbox } from "@/lib/email-inbox";
 
 export default async function DailyFinancePage({
   searchParams,
 }: PageProps<"/financial/daily">) {
   const date = parseDateParam((await searchParams).date);
   const today = todayISO();
+
+  // Bank alert emails: look for new ones once the page has been sent, at most
+  // every few minutes. Anything found shows up in the inbox on the next visit.
+  const { profile } = await requireProfile();
+  after(() => syncEmailInbox(profile.id, { onlyIfStale: true }).catch(() => undefined));
 
   // Balances at the end of the day shown, or now for today and later
   const asOf = date < today ? date : today;
@@ -48,6 +58,7 @@ export default async function DailyFinancePage({
     inboxToken,
     banks,
     transfers,
+    paymentAsks,
   ] = await Promise.all([
       getTransactions({ from: date, to: date }),
       getCategories(),
@@ -60,6 +71,7 @@ export default async function DailyFinancePage({
       getInboxToken(),
       getBankAccounts(asOf),
       getTransfers({ from: date, to: date }),
+      getPaymentAsks(),
     ]);
   const spending = categoryBreakdown(transactions, "expense");
   const dayDebts = debts;
@@ -112,6 +124,7 @@ export default async function DailyFinancePage({
         }
       />
 
+      <PaymentNotes items={paymentAsks} categories={categories} />
       <InboxCard items={inbox} categories={categories} token={inboxToken} />
 
       {/* Entries lead; accounts and spending sit beside them once there's room */}

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import AdzunaCard from "@/components/settings/integrations/adzuna-card";
+import EmailCard, { type EmailConnection } from "@/components/settings/integrations/email-card";
 import FreelancerCard, {
   type FreelancerConnection,
 } from "@/components/settings/integrations/freelancer-card";
+import GithubCard, { type GithubConnection } from "@/components/settings/integrations/github-card";
 import GrowwCard from "@/components/settings/integrations/groww-card";
 import InstagramCard, {
   type InstagramConnection,
@@ -13,9 +15,11 @@ import SplitwiseCard, {
 import UpworkCard, { type UpworkConnection } from "@/components/settings/integrations/upwork-card";
 import YoutubeCard, { type YoutubeConnection } from "@/components/settings/integrations/youtube-card";
 import { requireProfile } from "@/lib/auth";
+import { getEmailSyncStatus } from "@/lib/email-inbox";
 import { APP_TIMEZONE, LOCALE } from "@/lib/finance";
 import { getPortfolioSync } from "@/lib/finance-queries";
 import { getFreelancerSelf } from "@/lib/freelancer";
+import { getGithubUser } from "@/lib/github";
 import { growwConfigured } from "@/lib/groww";
 import { getInstagramSelf } from "@/lib/instagram";
 import { getIntegrationKey } from "@/lib/integrations/keys";
@@ -35,6 +39,46 @@ const sinceFormat = new Intl.DateTimeFormat(LOCALE, {
   month: "short",
   year: "numeric",
 });
+
+// The linked mailbox and how its last check went. Read from the database, not
+// by signing in, so opening this page stays quick.
+async function emailConnection(userId: string): Promise<EmailConnection> {
+  let saved, status;
+  try {
+    [saved, status] = await Promise.all([
+      getIntegrationKey(userId, "email"),
+      getEmailSyncStatus(userId),
+    ]);
+  } catch {
+    return null;
+  }
+  if (!saved?.accountName) return null;
+  return {
+    address: saved.accountName,
+    host: saved.accountId ?? "",
+    since: sinceFormat.format(new Date(saved.connectedAt)),
+    checkedLabel: status?.lastSyncedAt ? timeAgo(status.lastSyncedAt) : null,
+    lastAdded: status?.lastAdded ?? null,
+    problem: status?.lastError ?? null,
+  };
+}
+
+async function githubConnection(userId: string): Promise<GithubConnection> {
+  let saved;
+  try {
+    saved = await getIntegrationKey(userId, "github");
+  } catch {
+    return null;
+  }
+  if (!saved) return null;
+  const user = await getGithubUser(saved.secret);
+  return {
+    accountName: user.ok ? user.data.login : saved.accountName,
+    since: sinceFormat.format(new Date(saved.connectedAt)),
+    problem: user.ok ? null : user.error,
+    keyRejected: !user.ok && Boolean(user.keyRejected),
+  };
+}
 
 // Is the saved key still good? Asked fresh each time the page opens.
 async function splitwiseConnection(userId: string): Promise<SplitwiseConnection> {
@@ -138,7 +182,9 @@ async function upworkConnection(userId: string): Promise<UpworkConnection> {
 // is one more row in the list.
 export default async function IntegrationsPage() {
   const { profile } = await requireProfile();
-  const [splitwise, freelancer, upwork, youtube, instagram, sync] = await Promise.all([
+  const [email, github, splitwise, freelancer, upwork, youtube, instagram, sync] = await Promise.all([
+    emailConnection(profile.id),
+    githubConnection(profile.id),
     splitwiseConnection(profile.id),
     freelancerConnection(profile.id),
     upworkConnection(profile.id),
@@ -154,6 +200,7 @@ export default async function IntegrationsPage() {
         links their own accounts.
       </p>
       <div className="flex flex-col gap-3">
+        <EmailCard connection={email} />
         <SplitwiseCard connection={splitwise} />
         <GrowwCard
           configured={growwConfigured()}
@@ -165,6 +212,7 @@ export default async function IntegrationsPage() {
         <AdzunaCard configured={adzunaConfigured()} />
         <YoutubeCard connection={youtube} />
         <InstagramCard connection={instagram} />
+        <GithubCard connection={github} />
       </div>
     </div>
   );

@@ -5,7 +5,13 @@ import { requireProfile } from "@/lib/auth";
 import { placeFreelancerBid } from "@/lib/freelancer";
 import { getIntegrationKey } from "@/lib/integrations/keys";
 import { JOB_SOURCES, JOB_STATUSES, type JobListing, type JobStatus } from "@/lib/jobs";
-import { deleteJobSave, setJobSaveNotes, setJobSaveStatus, upsertJobSave } from "@/lib/jobs-queries";
+import {
+  deleteJobSave,
+  dismissJobMail,
+  setJobSaveNotes,
+  setJobSaveStatus,
+  upsertJobSave,
+} from "@/lib/jobs-queries";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -147,6 +153,20 @@ export async function bidOnFreelancer(input: {
   } catch {
     // Bid already went through; the save is just our record.
   }
+  refresh();
+  return { ok: true };
+}
+
+// Clears a company's reply from the home page once it has been read
+export async function dismissJobReply(id: string): Promise<Result> {
+  await requireProfile();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "Unknown message." };
+  try {
+    await dismissJobMail(id);
+  } catch {
+    return { ok: false, error: "Couldn't clear that just now." };
+  }
+  revalidatePath("/");
   refresh();
   return { ok: true };
 }

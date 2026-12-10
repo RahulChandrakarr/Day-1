@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import type { ReactNode } from "react";
 import PageShell from "@/components/dashboard/page-shell";
 import GymChecklist from "@/components/health/gym-checklist";
@@ -15,7 +16,16 @@ import { blockWeek } from "@/lib/fitness";
 import { streak } from "@/lib/health";
 import { getOverview } from "@/lib/overview-query";
 import TransactionList from "@/components/finance/transaction-list";
-import { getBankAccounts, getCategories, getRecentTransactions } from "@/lib/finance-queries";
+import {
+  getBankAccounts,
+  getCategories,
+  getPaymentAsks,
+  getRecentTransactions,
+} from "@/lib/finance-queries";
+import PaymentNotes from "@/components/finance/payment-notes";
+import JobReplies from "@/components/jobs/job-replies";
+import { getJobReplies } from "@/lib/jobs-queries";
+import { syncEmailInbox } from "@/lib/email-inbox";
 import { getPlanCoverage, getPlanDay, getPlanReflection, getPlanStreak } from "@/lib/plan-queries";
 import { planGaps, planNoteLines, planQuestions } from "@/lib/plans";
 import TodayTasks from "@/components/plan/today-tasks";
@@ -56,6 +66,9 @@ export default async function OverviewPage() {
     coverage,
     reflection,
     yearMap,
+    paymentAsks,
+    jobReplies,
+    jobLeads,
   ] = await Promise.all([
     getOverview(),
     requireProfile(),
@@ -68,6 +81,9 @@ export default async function OverviewPage() {
     getPlanCoverage(today),
     getPlanReflection(today),
     getPlanMap(Math.max(Number(today.slice(0, 4)), 2027)).catch(() => null),
+    getPaymentAsks(),
+    getJobReplies(),
+    getJobReplies("lead"),
   ]);
   const {
     transactions,
@@ -81,6 +97,11 @@ export default async function OverviewPage() {
     bodyLogs,
   } = overview;
   const name = profile.full_name || profile.email.split("@")[0];
+
+  // Look in the linked mailbox for new payments and job replies once the page
+  // has been sent, at most every few minutes. What it finds shows next visit,
+  // and is pushed as a notification.
+  after(() => syncEmailInbox(profile.id, { onlyIfStale: true }).catch(() => undefined));
 
   // To-dos are the journal's priorities for today
   const todos = journal.entry.priorities
@@ -301,6 +322,12 @@ export default async function OverviewPage() {
         </DarkCard>
 
         <BriefingToggle />
+
+        {/* News from the linked mailbox: companies that wrote back, and
+            payments the bank reported that still need a word about them */}
+        <JobReplies replies={jobReplies} />
+        <JobReplies replies={jobLeads.slice(0, 6)} title="Worth applying" countLabel="openings" />
+        <PaymentNotes items={paymentAsks} categories={categories} limit={4} />
 
         <TodayTasks
           date={today}

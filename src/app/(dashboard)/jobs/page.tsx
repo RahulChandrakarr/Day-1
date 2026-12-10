@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import AppliedCompanies from "@/components/jobs/applied-companies";
 import JobDesk from "@/components/jobs/job-desk";
 import PageShell from "@/components/dashboard/page-shell";
 import { requireProfile } from "@/lib/auth";
@@ -6,7 +7,7 @@ import { APP_TIMEZONE, LOCALE } from "@/lib/finance";
 import { getFreelancerSelf } from "@/lib/freelancer";
 import { getIntegrationKey } from "@/lib/integrations/keys";
 import { adzunaConfigured, searchJobs } from "@/lib/jobs-fetch";
-import { getSavedJobs } from "@/lib/jobs-queries";
+import { getAppliedCompanies, getSavedJobs } from "@/lib/jobs-queries";
 import { getUpworkSelf } from "@/lib/upwork";
 
 export const metadata: Metadata = {
@@ -28,7 +29,8 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     getIntegrationKey(profile.id, "upwork").catch(() => null),
   ]);
 
-  const [search, saved, freelancer, upwork] = await Promise.all([
+  const [applied, search, saved, freelancer, upwork] = await Promise.all([
+    getAppliedCompanies(),
     searchJobs(query, {
       freelancer: freelancerKey?.secret,
       upwork: upworkKey?.secret,
@@ -52,6 +54,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
 
   return (
     <PageShell title="Jobs" description="Openings from boards that publish them. Apply where they allow it.">
+      <AppliedCompanies companies={applied} />
       <JobDesk
         query={query}
         listings={search.listings}

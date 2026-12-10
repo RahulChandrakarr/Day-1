@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The mail reader for bank alert emails: plain Node libraries, loaded as they
+  // are rather than bundled
+  serverExternalPackages: ["imapflow", "mailparser"],
   // Fonts and the logo, read from disk by the PDF report route
   outputFileTracingIncludes: {
     "/api/reports/*": ["./src/lib/pdf/fonts/**/*", "./src/lib/pdf/logo.png"],

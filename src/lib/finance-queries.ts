@@ -515,3 +515,40 @@ export async function getInboxToken(): Promise<string | null> {
     .maybeSingle<{ inbox_token: string }>();
   return data?.inbox_token ?? null;
 }
+
+// A payment read from a bank alert email and already recorded, which the home
+// page is still asking about: what was it for?
+export type PaymentAsk = {
+  id: string;
+  direction: "debit" | "credit";
+  amount: number;
+  merchant: string | null;
+  received_at: string;
+  transaction: { id: string; description: string | null; category_id: string | null };
+};
+
+export async function getPaymentAsks(): Promise<PaymentAsk[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("finance_inbox")
+    .select(
+      "id, direction, amount, merchant, received_at, transaction:finance_transactions(id, description, category_id)",
+    )
+    .gt("ask_until", new Date().toISOString())
+    .eq("auto_entered", true)
+    .not("transaction_id", "is", null)
+    .order("received_at", { ascending: false })
+    .limit(30)
+    .returns<
+      (Omit<PaymentAsk, "amount" | "transaction"> & {
+        amount: number | string;
+        transaction: PaymentAsk["transaction"] | PaymentAsk["transaction"][] | null;
+      })[]
+    >();
+  // Older databases without the column simply have nothing to ask about
+  if (error) return [];
+  return (data ?? []).flatMap((row) => {
+    const transaction = one(row.transaction);
+    return transaction ? [{ ...row, amount: Number(row.amount), transaction }] : [];
+  });
+}
