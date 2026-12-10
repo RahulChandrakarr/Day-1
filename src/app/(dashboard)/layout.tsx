@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { requireProfile } from "@/lib/auth";
 import { todayISO } from "@/lib/finance";
 import { getJournalDays } from "@/lib/journal-queries";
+import { hasUnreadJobReplies } from "@/lib/jobs-queries";
 import AddHub from "@/components/dashboard/add-hub";
 import MobileNav from "@/components/dashboard/mobile-nav";
 import NavProgress from "@/components/dashboard/nav-progress";
@@ -51,15 +52,19 @@ export default async function DashboardLayout({ children }: LayoutProps<"/">) {
   );
 }
 
-// The tabs that get a dot: Daily, until today's journal page exists. Started
-// here but not waited for; the tab bars show the dot when the answer lands
-// (see AlertDot). If the lookup fails there is just no dot.
+// The tabs that get a dot: Daily, until today's journal page exists, and
+// Notifications, while a job reply is unread. Started here but not waited
+// for; the tab bars show the dot when the answer lands (see AlertDot). If a
+// lookup fails there is just no dot.
 async function journalNudge(): Promise<string[]> {
-  try {
-    const today = todayISO();
-    const days = await getJournalDays(today, today);
-    return days.length === 0 ? ["/daily"] : [];
-  } catch {
-    return [];
-  }
+  const today = todayISO();
+  const [journal, unread] = await Promise.all([
+    getJournalDays(today, today)
+      .then((days) => (days.length === 0 ? ["/daily"] : []))
+      .catch(() => []),
+    hasUnreadJobReplies()
+      .then((any) => (any ? ["/notifications"] : []))
+      .catch(() => []),
+  ]);
+  return [...journal, ...unread];
 }

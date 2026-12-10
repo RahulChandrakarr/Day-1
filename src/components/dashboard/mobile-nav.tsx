@@ -19,7 +19,7 @@ import { AlertDot, useTapped } from "./nav-state";
 const TABS = ["/", "/daily", "/financial/daily"];
 const tabs = navItems.filter((item) => TABS.includes(item.href));
 // In the order the Me menu shows them
-const menuSections = ["/health/gym", "/plan", "/learn", "/assistant", "/jobs", "/watch"].flatMap((href) =>
+const menuSections = ["/notifications", "/health/gym", "/plan", "/learn", "/assistant", "/jobs", "/watch"].flatMap((href) =>
   navItems.filter((item) => item.href === href),
 );
 // Pages that light up the Me tab

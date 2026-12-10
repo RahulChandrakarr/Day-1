@@ -36,6 +36,20 @@ export const navItems: NavItem[] = [
     ),
   },
   {
+    // Replies from companies found in the linked mailbox, read or not. The
+    // home page shows only the unread ones, in a card that can be closed.
+    href: "/notifications",
+    label: "Notifications",
+    short: "Alerts",
+    description: "Replies from companies, found in your mailbox.",
+    icon: (
+      <svg {...iconProps}>
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+      </svg>
+    ),
+  },
+  {
     href: "/daily",
     label: "Daily",
     short: "Daily",

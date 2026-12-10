@@ -26,6 +26,7 @@ const DESCRIBED: Record<string, { onPhones: boolean }> = {
   "/health": { onPhones: false },
   "/plan": { onPhones: true },
   "/jobs": { onPhones: true },
+  "/notifications": { onPhones: true },
   "/watch": { onPhones: true },
   "/admin": { onPhones: true },
 };

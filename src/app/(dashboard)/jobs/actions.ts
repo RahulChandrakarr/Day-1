@@ -8,6 +8,7 @@ import { JOB_SOURCES, JOB_STATUSES, type JobListing, type JobStatus } from "@/li
 import {
   deleteJobSave,
   dismissJobMail,
+  dismissJobMails,
   setJobSaveNotes,
   setJobSaveStatus,
   upsertJobSave,
@@ -167,6 +168,26 @@ export async function dismissJobReply(id: string): Promise<Result> {
     return { ok: false, error: "Couldn't clear that just now." };
   }
   revalidatePath("/");
+  revalidatePath("/notifications");
   refresh();
+  return { ok: true };
+}
+
+// Closing the home page's Job replies card: every reply it showed is marked
+// read, so the card stays closed until a new reply arrives. They are all still
+// on the Notifications page.
+export async function dismissJobReplies(ids: string[]): Promise<Result> {
+  await requireProfile();
+  const clean = Array.isArray(ids)
+    ? ids.filter((id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id)).slice(0, 50)
+    : [];
+  if (clean.length === 0) return { ok: true };
+  try {
+    await dismissJobMails(clean);
+  } catch {
+    return { ok: false, error: "Couldn't close that just now." };
+  }
+  revalidatePath("/");
+  revalidatePath("/notifications");
   return { ok: true };
 }

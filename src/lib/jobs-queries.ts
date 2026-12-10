@@ -106,22 +106,61 @@ export type JobReply = {
   snippet: string | null;
   link: string | null;
   received_at: string;
+  // new = not read yet; seen = closed or read, so the home page no longer shows it
+  status: "new" | "seen";
 };
 
-// Replies from companies (kind reply) or openings someone wrote about (kind
-// lead) that haven't been dismissed yet, newest first
-export async function getJobReplies(kind: "reply" | "lead" = "reply"): Promise<JobReply[]> {
+const REPLY_COLUMNS = "id, stage, company, role, from_name, subject, snippet, link, received_at, status";
+
+// Replies from companies that haven't been closed or read yet, newest first:
+// the home page's list. Openings people mail about ("Worth applying") are not
+// shown anywhere; older rows of that kind stay in the table, unread by the app.
+export async function getJobReplies(): Promise<JobReply[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("job_mail")
-    .select("id, stage, company, role, from_name, subject, snippet, link, received_at")
-    .eq("kind", kind)
+    .select(REPLY_COLUMNS)
+    .eq("kind", "reply")
     .eq("status", "new")
     .order("received_at", { ascending: false })
     .limit(12)
     .returns<JobReply[]>();
   if (error) return [];
   return data ?? [];
+}
+
+// Every reply from a company, read or not, newest first: the Notifications page
+export async function getAllJobReplies(limit = 200): Promise<JobReply[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("job_mail")
+    .select(REPLY_COLUMNS)
+    .eq("kind", "reply")
+    .order("received_at", { ascending: false })
+    .limit(limit)
+    .returns<JobReply[]>();
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+// Is anything still unread? Drives the dot on Notifications in the menu
+export async function hasUnreadJobReplies(): Promise<boolean> {
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("job_mail")
+    .select("id", { count: "exact", head: true })
+    .eq("kind", "reply")
+    .eq("status", "new");
+  if (error) return false;
+  return (count ?? 0) > 0;
+}
+
+// Marks several replies read at once: closing the home page's card
+export async function dismissJobMails(ids: string[]) {
+  if (ids.length === 0) return;
+  const supabase = await createClient();
+  const { error } = await supabase.from("job_mail").update({ status: "seen" }).in("id", ids);
+  if (error) throw new Error(error.message);
 }
 
 export type AppliedCompany = {

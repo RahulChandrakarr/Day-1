@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { after } from "next/server";
 import type { ReactNode } from "react";
 import PageShell from "@/components/dashboard/page-shell";
 import GymChecklist from "@/components/health/gym-checklist";
@@ -25,7 +24,7 @@ import {
 import PaymentNotes from "@/components/finance/payment-notes";
 import JobReplies from "@/components/jobs/job-replies";
 import { getJobReplies } from "@/lib/jobs-queries";
-import { syncEmailInbox } from "@/lib/email-inbox";
+import MailCheck from "@/components/dashboard/mail-check";
 import { getPlanCoverage, getPlanDay, getPlanReflection, getPlanStreak } from "@/lib/plan-queries";
 import { planGaps, planNoteLines, planQuestions } from "@/lib/plans";
 import TodayTasks from "@/components/plan/today-tasks";
@@ -68,7 +67,6 @@ export default async function OverviewPage() {
     yearMap,
     paymentAsks,
     jobReplies,
-    jobLeads,
   ] = await Promise.all([
     getOverview(),
     requireProfile(),
@@ -83,7 +81,6 @@ export default async function OverviewPage() {
     getPlanMap(Math.max(Number(today.slice(0, 4)), 2027)).catch(() => null),
     getPaymentAsks(),
     getJobReplies(),
-    getJobReplies("lead"),
   ]);
   const {
     transactions,
@@ -98,10 +95,9 @@ export default async function OverviewPage() {
   } = overview;
   const name = profile.full_name || profile.email.split("@")[0];
 
-  // Look in the linked mailbox for new payments and job replies once the page
-  // has been sent, at most every few minutes. What it finds shows next visit,
-  // and is pushed as a notification.
-  after(() => syncEmailInbox(profile.id, { onlyIfStale: true }).catch(() => undefined));
+  // New payments and job replies in the linked mailbox are looked for once the
+  // page is on screen (MailCheck, below); the page refreshes itself when
+  // something was recorded, so it shows on this visit, not the next.
 
   // To-dos are the journal's priorities for today
   const todos = journal.entry.priorities
@@ -284,6 +280,7 @@ export default async function OverviewPage() {
       {/* The day's summary spans the page; everything else sits in columns
           that fill a wide screen instead of one tall stack */}
       <Stack>
+        <MailCheck />
         {/* Phones have no top bar. Profile and Settings sit behind Me, the
             photo at the end of the tab bar */}
         <p className="truncate text-[26px] font-bold tracking-tight md:hidden">
@@ -323,10 +320,11 @@ export default async function OverviewPage() {
 
         <BriefingToggle />
 
-        {/* News from the linked mailbox: companies that wrote back, and
-            payments the bank reported that still need a word about them */}
+        {/* News from the linked mailbox: companies that wrote back (a card
+            that can be closed; all of them are on Notifications), and payments
+            the bank reported that still need a word about them. Openings
+            people mail about ("Worth applying") are not shown: they were spam. */}
         <JobReplies replies={jobReplies} />
-        <JobReplies replies={jobLeads.slice(0, 6)} title="Worth applying" countLabel="openings" />
         <PaymentNotes items={paymentAsks} categories={categories} limit={4} />
 
         <TodayTasks

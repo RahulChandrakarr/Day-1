@@ -7,9 +7,7 @@ import { addDays, APP_TIMEZONE, formatMoney, todayISO } from "@/lib/finance";
 import { getIntegrationKey, withDatabase } from "@/lib/integrations/keys";
 import {
   classifyJobMail,
-  classifyLead,
   companyKey,
-  interestWords,
   receiptDetails,
   sentApplication,
   stageOf,
@@ -37,8 +35,9 @@ import { smsFingerprint } from "@/lib/sms-parse";
 const MAX_PER_CHECK = 150;
 // Alert emails are small; a big one is a statement or a newsletter
 const MAX_MESSAGE_BYTES = 400_000;
-// How long a page open waits before checking the mailbox again
-export const RECHECK_AFTER_MS = 10 * 60 * 1000;
+// How long a page open waits before checking the mailbox again. Two minutes,
+// so a payment just made shows up the next time Home or Money is opened
+export const RECHECK_AFTER_MS = 2 * 60 * 1000;
 // How long the home page asks what an automatic entry was for
 export const ASK_FOR_HOURS = 24;
 // How far back job mail is read the first time, and how much of it
@@ -46,8 +45,6 @@ const JOB_LOOK_BACK_DAYS = 62;
 const MAX_JOB_MESSAGES = 4000;
 // A notification is for something that just happened, not for history
 const NOTIFY_WITHIN_MS = 36 * 60 * 60 * 1000;
-// How old an opening can be and still be worth showing
-const LEAD_FRESH_MS = 21 * 24 * 60 * 60 * 1000;
 
 // The IMAP server for the common providers. Anything else can be typed in.
 const KNOWN_HOSTS: [RegExp, string][] = [
@@ -259,17 +256,14 @@ function replyPushes(replies: NewReply[]): PushPayload[] {
       {
         title: `${fresh.length} job emails worth a look`,
         body: fresh.map((r) => r.company ?? "A company").slice(0, 4).join(", "),
-        url: "/",
+        url: "/notifications",
         tag: "job-replies",
       },
     ];
   return fresh.map((r, index) => ({
-    title:
-      r.stage === "lead"
-        ? `Opening${r.company ? ` at ${r.company}` : ""}`
-        : `${r.company ?? "A company"} replied${r.stage === "reply" ? "" : `: ${STAGE_LABEL[r.stage]}`}`,
+    title: `${r.company ?? "A company"} replied${r.stage === "reply" ? "" : `: ${STAGE_LABEL[r.stage]}`}`,
     body: r.subject.slice(0, 160),
-    url: "/",
+    url: "/notifications",
     tag: `job-reply-${r.at.getTime()}-${index}`,
   }));
 }
@@ -560,44 +554,14 @@ async function readJobMail(
     }
   }
 
-  // What is left is either someone writing about an opening, or of no use
-  const { rows: appliedRoles } = await db.query<{ role: string }>(
-    "select distinct role from public.job_mail where user_id = $1 and kind = 'applied' and role is not null",
-    [userId],
-  );
-  const interests = interestWords(appliedRoles.map((r) => r.role));
-  const leads: NewReply[] = [];
+  // What is left is a reply from a company, or of no use. Openings people mail
+  // about ("Worth applying") are no longer kept: for this person they were
+  // spam, so they are neither saved nor pushed.
   for (const head of undecided) {
     const found = classifyJobMail(head, context);
-    if (found?.kind === "reply") {
-      replies.push({ head, found });
-      continue;
-    }
-    // An opening that is weeks old has usually closed
-    if (Date.now() - head.at.getTime() > LEAD_FRESH_MS) continue;
-    const lead = classifyLead(head, interests);
-    if (!lead) continue;
-    // Somewhere already applied to isn't a place to apply
-    if (lead.company && context.knownCompanies.has(companyKey(lead.company))) continue;
-    // The same opening is often mailed again and again; one is enough
-    const { rowCount: repeat } = await db.query(
-      `select 1 from public.job_mail
-       where user_id = $1 and kind = 'lead' and from_email = $2
-         and (subject = $3 or ($4::text is not null and lower(company) = lower($4))) limit 1`,
-      [userId, head.fromEmail, head.subject || "(no subject)", lead.company],
-    );
-    if (repeat) continue;
-    const saved = await saveJobMail(
-      db,
-      userId,
-      head,
-      { kind: "lead", stage: "lead", ...lead },
-      { link: mailboxLink(head.messageId) },
-    );
-    if (saved)
-      leads.push({ company: lead.company, stage: "lead", subject: lead.role ?? head.subject, at: head.at });
+    if (found?.kind === "reply") replies.push({ head, found });
   }
-  if (replies.length === 0) return leads;
+  if (replies.length === 0) return [];
 
   // A reply is worth opening: its first lines say what it is about
   const openings = new Map<number, string>();
@@ -631,7 +595,7 @@ async function readJobMail(
     });
     if (saved) fresh.push({ company: found.company, stage, subject: head.subject, at: head.at });
   }
-  return [...fresh, ...leads];
+  return fresh;
 }
 
 export type SyncResult =

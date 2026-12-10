@@ -1,4 +1,4 @@
-import { after } from "next/server";
+import MailCheck from "@/components/dashboard/mail-check";
 import BankAccounts from "@/components/finance/bank-accounts";
 import InboxCard from "@/components/finance/inbox-card";
 import PaymentNotes from "@/components/finance/payment-notes";
@@ -31,7 +31,6 @@ import {
   getTransfers,
 } from "@/lib/finance-queries";
 import { requireProfile } from "@/lib/auth";
-import { syncEmailInbox } from "@/lib/email-inbox";
 
 export default async function DailyFinancePage({
   searchParams,
@@ -39,10 +38,9 @@ export default async function DailyFinancePage({
   const date = parseDateParam((await searchParams).date);
   const today = todayISO();
 
-  // Bank alert emails: look for new ones once the page has been sent, at most
-  // every few minutes. Anything found shows up in the inbox on the next visit.
-  const { profile } = await requireProfile();
-  after(() => syncEmailInbox(profile.id, { onlyIfStale: true }).catch(() => undefined));
+  // Bank alert emails are looked for once the page is on screen (MailCheck,
+  // below), and the page refreshes itself when one was recorded
+  await requireProfile();
 
   // Balances at the end of the day shown, or now for today and later
   const asOf = date < today ? date : today;
@@ -94,6 +92,7 @@ export default async function DailyFinancePage({
 
   return (
     <Stack>
+      <MailCheck />
       <PeriodNav
         label={
           date === today
