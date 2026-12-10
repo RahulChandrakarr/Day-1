@@ -1,4 +1,5 @@
 import { generateText } from "ai";
+import { databaseUrl } from "@/lib/db-url";
 import { Client, type QueryResultRow } from "pg";
 import { answerModel, answerProviderOptions } from "@/lib/ai/models";
 import { briefingInstructions } from "@/lib/ai/prompts";
@@ -42,13 +43,14 @@ export async function GET(request: Request) {
   // Vercel sends the secret as a bearer token
   if (secret && auth !== `Bearer ${secret}`)
     return Response.json({ error: "Not allowed" }, { status: 401 });
-  if (!process.env.DATABASE_URL)
+  const dbUrl = databaseUrl();
+  if (!dbUrl)
     return Response.json({ error: "DATABASE_URL is not set" }, { status: 500 });
 
   const now = localNow();
   const isoWeekday = ((now.weekday + 6) % 7) + 1;
   const client = new Client({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: dbUrl,
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();

@@ -1,3 +1,4 @@
+import { databaseUrl } from "@/lib/db-url";
 import { Client } from "pg";
 import { looksLikeJunk, parseBankSms, smsFingerprint } from "@/lib/sms-parse";
 import { todayISO } from "@/lib/finance";
@@ -21,7 +22,8 @@ function readToken(request: Request, payload: Record<string, unknown>) {
 }
 
 export async function POST(request: Request) {
-  if (!process.env.DATABASE_URL)
+  const dbUrl = databaseUrl();
+  if (!dbUrl)
     return Response.json({ error: "DATABASE_URL is not set" }, { status: 500 });
 
   // Automation apps send JSON or a plain form; accept both
@@ -49,7 +51,7 @@ export async function POST(request: Request) {
   const sender = String(payload.sender ?? payload.from ?? "").slice(0, 60) || null;
 
   const client = new Client({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: dbUrl,
     ssl: { rejectUnauthorized: false },
   });
   await client.connect();
