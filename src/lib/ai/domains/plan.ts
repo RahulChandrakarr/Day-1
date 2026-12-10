@@ -15,6 +15,20 @@ import {
 } from "@/app/(dashboard)/plan/actions";
 import { getNotes, getPlanDay, getPlanYear } from "@/lib/plan-queries";
 import {
+  BUDGET_KEY,
+  budgetMonths,
+  budgetSummary,
+  budgetValue,
+  findBranch,
+  listKey,
+  outline,
+  routineKey,
+  slotKey,
+  type TreeEdit,
+} from "@/lib/plan-map";
+import { getMapGoals, getMapLiveSafe, getPlanMap } from "@/lib/plan-map-queries";
+import { editTree, monthFocus, saveValue, setupGoals } from "@/lib/plan-map-store";
+import {
   goalActiveIn,
   goalElapsed,
   goalProgress,
@@ -78,6 +92,9 @@ export const plan: Domain = {
     delete_goal: "Removing the goal…",
     delete_plan_task: "Removing the task…",
     delete_note: "Removing the note…",
+    get_life_map: "Reading your plan map…",
+    update_life_map: "Updating your plan map…",
+    setup_year_goals: "Setting up your year goals…",
   },
   prompt: `PLAN (goals → month → week → day tasks, and notes)
 - Yearly goals run between a start and end month and may have a number target (e.g. ₹2,00,000 saved, 12 books). Progress follows logged amounts when there's a target, otherwise ticked tasks.
@@ -86,6 +103,7 @@ export const plan: Domain = {
 - Goals can be named by title; task ids come from get_plan. Use split_goal to spread a target across months or a month across its 4 weeks.
 - "behind" means progress is below the share of time elapsed.
 - When they ask you to write notes, a study prompt, revision material, a syllabus, or a plan: search_notes and get_plan first. If it isn't there, generate the content (don't wait for them to dictate it) and save it with save_note and/or add_plan_task / create_goal. Confirm what you saved.
+- PLAN MAP (Plan → Map, /plan/map): the year's mind map, the main source for their whole year plan (2027: Career roadmap → job switch Jan–Apr → MNC prep May–Oct → apply Nov; College; Finance = main focus, with the month-by-month money plan (50/30/20), side income, savings, debts & dues, emergency fund; Health & lifestyle with weekday/weekend routine, books, trips, gadgets, habits). Read it with get_life_map before answering about their year plan, roadmap, routine, money plan or what to focus on this month. Change it with update_life_map: rename/add/remove/move branches, edit card lines, fill names (books, trips, phone…), edit routine rows, change money-plan months. The map, Plan goals, Home and Finance share this data, so one change shows everywhere. Branches link to Plan goals; setup_year_goals adds the map's goals with month milestones.
 - Exam dates they mention are lasting facts: remember_fact, then add a plan task or note for each exam. If they say they already told you, search_past_chats and search_notes before asking again.`,
   tools: (ctx) => ({
     get_plan: tool({
@@ -338,6 +356,184 @@ export const plan: Domain = {
         const result = await deleteNote(id);
         if (!result.ok) return failed(result.error);
         return changed(ctx, `Deleted note${title ? ` "${title}"` : ""}.`);
+      },
+    }),
+    get_life_map: tool({
+      description:
+        "Read the year plan map (Plan → Map): branches with ids, card lines, typed names, routine, the 12-month money plan with 50/30/20 shares, linked goals with progress, what this month's focus is, and live Finance numbers (debt owed, EMIs, bank, actual income/spend). Give a branch (id or title, e.g. 'MNC preparation', 'Finance', 'Weekday routine') to read deeper topics.",
+      inputSchema: z.object({
+        year: z.number().int().optional().describe("Defaults to the plan year (2027, or this year if later)"),
+        branch: z.string().optional().describe("Branch id or title to read in full; omit for the overview"),
+      }),
+      execute: async ({ year, branch }) => {
+        const y = year ?? Math.max(Number(ctx.today.slice(0, 4)), 2027);
+        const [map, { goals }, live] = await Promise.all([getPlanMap(y), getMapGoals(y), getMapLiveSafe(y, ctx.today)]);
+        const node = branch ? findBranch(map.tree, branch) : map.tree;
+        if (!node) return failed(`No branch called "${branch}" on the ${y} map.`);
+        const titles = new Map(goals.map((g) => [g.id, g.title]));
+        const budget = budgetValue(map.data, map.template);
+        const months = budgetMonths(budget);
+        const month = y === Number(ctx.today.slice(0, 4)) ? Number(ctx.today.slice(5, 7)) : 1;
+        const focus = monthFocus(map.tree, budget, month);
+        return {
+          year: y,
+          saved: map.saved,
+          canSave: map.available,
+          ...(map.available ? {} : { note: "Edits can't be saved until migration 0044 (plan_maps) is applied." }),
+          map: outline(node, map.template, map.data, branch ? 8 : 3, titles),
+          ...(branch ? {} : { deeperTopics: "Branches marked with children were cut at depth 3; call again with branch for more." }),
+          focusThisMonth: {
+            month: focus.month,
+            roadmapStep: focus.step ? { title: focus.step.title, lines: focus.step.lines } : null,
+            moneyPlan: { ...focus.row, leftOver: months[month - 1].left, savingsTotal: months[month - 1].pot, debtLeft: months[month - 1].debt },
+          },
+          moneySummary: budgetSummary(budget),
+          goals: goals.map((g) => ({ title: g.title, progress: pct(g.ratio), amount: g.amount, target: g.target, unit: g.unit })),
+          liveFinance: live
+            ? {
+                oweNow: live.owe,
+                oweTo: live.oweTo,
+                emiPerMonth: live.emiMonthly,
+                emiLeft: live.emiLeft,
+                bankNow: live.bank,
+                actualThisMonth: live.actual[month - 1],
+              }
+            : null,
+        };
+      },
+    }),
+    update_life_map: tool({
+      description:
+        "Change the year plan map. Branch edits: update (title, lines, note, tentative), add (a new sub-branch under parent), move (up/down), reparent (move into another branch), remove (needs confirmed). Values: slots (book/trip/phone… names, key from get_life_map like 'life.book3'), lists (e.g. 'products.web'), a routine day's rows, or money-plan months. Lines starting with ** are bold.",
+      inputSchema: z.object({
+        year: z.number().int().optional(),
+        edits: z
+          .array(
+            z.object({
+              op: z.enum(["update", "add", "remove", "move", "reparent"]),
+              branch: z.string().optional().describe("Branch id or title to change (update/remove/move/reparent)"),
+              parent: z.string().optional().describe("Parent branch id or title (add/reparent)"),
+              title: z.string().optional(),
+              lines: z.array(z.string()).optional().describe("Replaces the card's lines"),
+              note: z.string().optional(),
+              tentative: z.boolean().optional(),
+              dir: z.enum(["up", "down"]).optional(),
+            }),
+          )
+          .optional(),
+        slots: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
+        lists: z.array(z.object({ key: z.string(), items: z.array(z.string()) })).optional(),
+        routine: z
+          .object({
+            day: z.enum(["weekday", "saturday", "sunday"]),
+            rows: z.array(z.tuple([z.string().describe("HH:MM, 24h"), z.string()])),
+          })
+          .optional()
+          .describe("Replaces that day's whole routine"),
+        budget_months: z
+          .array(
+            z.object({
+              month: z.number().int().min(1).max(12),
+              inc: z.number().optional(),
+              needs: z.number().optional(),
+              wants: z.number().optional(),
+              emi: z.number().optional(),
+              debt: z.number().optional().describe("Debt repayment that month"),
+              one: z.number().optional().describe("Fee / one-off paid from savings"),
+              save: z.number().optional(),
+              focus: z.string().optional(),
+            }),
+          )
+          .optional(),
+        start_debt: z.number().optional(),
+        start_savings: z.number().optional(),
+        confirmed: confirmedInput,
+      }),
+      execute: async (input) => {
+        const y = input.year ?? Math.max(Number(ctx.today.slice(0, 4)), 2027);
+        const map = await getPlanMap(y);
+        if (!map.available) return failed("The plan map can't save yet: migration 0044 (plan_maps) needs to be applied first.");
+        const done: string[] = [];
+
+        if (input.edits?.length) {
+          const resolve = (q?: string) => (q ? findBranch(map.tree, q) : null);
+          const edits: TreeEdit[] = [];
+          for (const e of input.edits) {
+            const node = resolve(e.branch);
+            const parent = resolve(e.parent);
+            if (e.op === "add") {
+              if (!parent || !e.title) return failed(`To add, give parent (found: ${parent?.title ?? "none"}) and title.`);
+              edits.push({ op: "add", parentId: parent.id, title: e.title, lines: e.lines });
+              done.push(`added "${e.title}" under ${parent.title}`);
+              continue;
+            }
+            if (!node) return failed(`No branch called "${e.branch}" on the map.`);
+            if (e.op === "remove") {
+              if (!input.confirmed) return { ...NEEDS_CONFIRMATION, wouldRemove: node.title };
+              edits.push({ op: "remove", id: node.id });
+              done.push(`removed "${node.title}"`);
+            } else if (e.op === "move") {
+              edits.push({ op: "move", id: node.id, dir: e.dir ?? "up" });
+              done.push(`moved "${node.title}" ${e.dir ?? "up"}`);
+            } else if (e.op === "reparent") {
+              if (!parent) return failed(`No branch called "${e.parent}" to move into.`);
+              edits.push({ op: "reparent", id: node.id, parentId: parent.id });
+              done.push(`moved "${node.title}" into ${parent.title}`);
+            } else {
+              edits.push({
+                op: "update",
+                id: node.id,
+                patch: { title: e.title, lines: e.lines, note: e.note, tentative: e.tentative },
+              });
+              done.push(`updated "${node.title}"`);
+            }
+          }
+          const r = await editTree(ctx.supabase, y, edits);
+          if (!r.ok) return failed(r.error);
+        }
+
+        for (const s of input.slots ?? []) {
+          const r = await saveValue(ctx.supabase, y, slotKey(s.key.replace(/^slot:/, "")), s.value);
+          if (!r.ok) return failed(r.error);
+          done.push(`set ${s.key} to "${s.value}"`);
+        }
+        for (const l of input.lists ?? []) {
+          const r = await saveValue(ctx.supabase, y, listKey(l.key.replace(/^list:/, "")), l.items);
+          if (!r.ok) return failed(r.error);
+          done.push(`set list ${l.key}`);
+        }
+        if (input.routine) {
+          const r = await saveValue(ctx.supabase, y, routineKey(input.routine.day), input.routine.rows);
+          if (!r.ok) return failed(r.error);
+          done.push(`updated the ${input.routine.day} routine`);
+        }
+        if (input.budget_months?.length || input.start_debt !== undefined || input.start_savings !== undefined) {
+          const fresh = await getPlanMap(y);
+          const b = budgetValue(fresh.data, fresh.template);
+          if (input.start_debt !== undefined) b.startDebt = input.start_debt;
+          if (input.start_savings !== undefined) b.startSave = input.start_savings;
+          for (const m of input.budget_months ?? []) {
+            const { month, ...patch } = m;
+            b.rows[month - 1] = { ...b.rows[month - 1], ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) };
+          }
+          const r = await saveValue(ctx.supabase, y, BUDGET_KEY, b);
+          if (!r.ok) return failed(r.error);
+          const s = budgetSummary(b);
+          done.push(`updated the money plan (savings by Dec ${s.endSavings}${s.debtFree ? `, debt-free in ${s.debtFree}` : ""}${s.redMonths.length ? `, over budget in ${s.redMonths.join(", ")}` : ""})`);
+        }
+        if (!done.length) return failed("Nothing to change.");
+        return changed(ctx, `Plan map ${y}: ${done.join("; ")}.`);
+      },
+    }),
+    setup_year_goals: tool({
+      description:
+        "Add the plan map's year goals to Plan (each with month milestones, e.g. job switch Jan–Apr, MNC prep May–Oct 150 problems, clear ₹40k debt, emergency fund) and link map branches to them. Skips goals that already exist.",
+      inputSchema: z.object({ year: z.number().int().optional() }),
+      execute: async ({ year }) => {
+        const y = year ?? Math.max(Number(ctx.today.slice(0, 4)), 2027);
+        const r = await setupGoals(ctx.supabase, y);
+        if (!r.ok) return failed(r.error);
+        return changed(ctx, `Added ${r.added} goals for ${y}${r.linked ? ` and linked ${r.linked} map branches` : ""}.`);
       },
     }),
   }),

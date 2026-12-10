@@ -32,6 +32,8 @@ import TodoList from "@/components/dashboard/todo-list";
 import BriefingToggle from "@/components/assistant/briefing-toggle";
 import { getJournalEntry } from "@/lib/journal-queries";
 import { requireProfile } from "@/lib/auth";
+import YearPlanCard from "@/components/plan/map/year-plan-card";
+import { getPlanMap } from "@/lib/plan-map-queries";
 
 export const metadata: Metadata = {
   title: "Overview · Day One",
@@ -53,6 +55,7 @@ export default async function OverviewPage() {
     planStreak,
     coverage,
     reflection,
+    yearMap,
   ] = await Promise.all([
     getOverview(),
     requireProfile(),
@@ -64,6 +67,7 @@ export default async function OverviewPage() {
     getPlanStreak(today),
     getPlanCoverage(today),
     getPlanReflection(today),
+    getPlanMap(Math.max(Number(today.slice(0, 4)), 2027)).catch(() => null),
   ]);
   const {
     transactions,
@@ -317,6 +321,27 @@ export default async function OverviewPage() {
           answers={reflection}
           limit={5}
         />
+
+        {yearMap && (() => {
+          const thisYear = Number(today.slice(0, 4));
+          const started = yearMap.template.year <= thisYear;
+          return (
+            <YearPlanCard
+              map={yearMap}
+              year={yearMap.template.year}
+              month={started ? Number(today.slice(5, 7)) : 1}
+              spent={started ? monthFlow.expense : null}
+              earned={started ? monthFlow.income : null}
+              daysToStart={
+                started
+                  ? 0
+                  : Math.round(
+                      (Date.UTC(yearMap.template.year, 0, 1) - Date.parse(`${today}T00:00:00Z`)) / 86400000,
+                    )
+              }
+            />
+          );
+        })()}
 
         <CardGrid layout="triple">
           {pendingTodos.length > 0 && (

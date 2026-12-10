@@ -38,7 +38,7 @@ const WATCHISH =
 const WORLDISH =
   /गाना|सुनाओ|गीत|गाओ|लिरिक्स|मौसम|खबर|https?:\/\/|www\.|\b(sing|songs?|gana|gaana|lyrics|spotify|rap|news|weather|wikipedia|who won|score|article|research|crawl|website|url)\b/i;
 const PLANISH =
-  /परीक्षा|नोट|प्लान|\b(exam|exams|notes?|study plan|revision|flashcards?|study prompt|make (a |the )?plan|create (a |the )?plan|add (a |the )?plan|write (a |the )?note|save (a |the )?note|generate (a |the )?(note|notes|plan|prompt))\b/i;
+  /परीक्षा|नोट|प्लान|\b(exam|exams|notes?|study plan|revision|flashcards?|study prompt|make (a |the )?plan|create (a |the )?plan|add (a |the )?plan|write (a |the )?note|save (a |the )?note|generate (a |the )?(note|notes|plan|prompt)|plan map|life plan|mind ?map|year plan|\d{4} plan|roadmap|money plan|50\/30\/20|weekday routine|daily routine)\b/i;
 const DOCSISH =
   /syllabus|पाठ्यक्रम|सिलेबस|I've uploaded|i have uploaded|uploaded "|study file|from (the |my )?(syllabus|pdf|document|file)|read (the |my )?(syllabus|pdf|document)|quiz me|teach me|explain .{0,40}(syllabus|unit|chapter|module|file)|what('s| is) (in |on )?(unit|chapter|module)|unit \d|chapter \d/i;
 const LEARNISH =

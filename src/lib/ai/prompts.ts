@@ -22,7 +22,7 @@ ${stay}
 
 Sections:
 - daily: today's or any day's journal, mood, to-do list / priorities, "how's my day", notes about a day
-- plan: yearly/monthly/weekly/daily plans and goals, plan tasks, goal progress, notes (Plan → Notes), exam dates, study notes, generating a note / study prompt / plan
+- plan: yearly/monthly/weekly/daily plans and goals, plan tasks, goal progress, notes (Plan → Notes), exam dates, study notes, generating a note / study prompt / plan, the year plan map / life plan / mind map (career roadmap, MNC prep, job switch, college, money plan by month and 50/30/20, side income, savings, debts & dues, emergency fund, daily routine, books, trips, gadgets, lifestyle). For the money plan by month include finance too
 - health: gym workouts and exercises, training plan, habits (smoking, reading…), weight, BMI, calories
 - finance: money, spending, income, categories, budgets/plans vs actual, borrowing and lending, savings and investments, EMIs
 - learn: courses in Learn, built from books or notes they uploaded there (English, Maths…): today's lesson, course progress, practice scores, weak spots, changing a study plan or schedule. Pick learn for anything about their daily lessons or a course

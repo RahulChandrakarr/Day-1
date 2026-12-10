@@ -8,6 +8,7 @@ const tabs = [
   { href: "/plan/week", label: "Week" },
   { href: "/plan/month", label: "Month" },
   { href: "/plan/year", label: "Year" },
+  { href: "/plan/map", label: "Map" },
   { href: "/plan/notes", label: "Notes" },
 ];
 
@@ -15,7 +16,7 @@ export default function PlanTabs() {
   const pathname = usePathname();
   return (
     <nav aria-label="Plan views">
-      <ul className="grid grid-cols-5 gap-1 card p-1 sm:inline-grid sm:w-[30rem]">
+      <ul className="grid grid-cols-6 gap-1 card p-1 sm:inline-grid sm:w-[36rem]">
         {tabs.map((tab) => {
           const active = tab.exact
             ? pathname === tab.href
