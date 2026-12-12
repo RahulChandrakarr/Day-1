@@ -16,8 +16,8 @@ const timeFormat = new Intl.DateTimeFormat(LOCALE, {
 });
 
 // Payments read from bank alert emails. Each is already an entry, described by
-// who and when; for a day this asks what it was for. An answer replaces the
-// description. No answer, and the entry simply stays as it is.
+// who and when and filed under a guessed category; for a day this asks to
+// approve or correct that. No answer, and the entry simply stays as it is.
 export default function PaymentNotes({
   items,
   categories,
@@ -38,7 +38,7 @@ export default function PaymentNotes({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="text-2xl font-bold tracking-tight">
           From your bank
-          <span className="ml-2 text-sm font-normal text-paper/60">what were these for?</span>
+          <span className="ml-2 text-sm font-normal text-paper/60">check and approve</span>
         </h2>
         <p className="flex gap-3 text-sm font-bold tabular-nums">
           <span className="text-[#b3372e] dark:text-red-300">
@@ -63,8 +63,8 @@ export default function PaymentNotes({
       </ul>
 
       <p className="px-1 text-xs text-paper/60">
-        Already saved under the name and time. Say what one was for and it&apos;s kept that way;
-        leave it and it stays as it is.
+        Already saved with the category shown. Approve it, or change the note or category first;
+        your choice is used the next time you pay them.
         {limit && items.length > limit && (
           <>
             {" "}
@@ -79,12 +79,15 @@ export default function PaymentNotes({
 }
 
 function PaymentRow({ item, categories }: { item: PaymentAsk; categories: Category[] }) {
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(item.transaction.description ?? "");
   const [categoryId, setCategoryId] = useState(item.transaction.category_id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const credit = item.direction === "credit";
   const forKind = categories.filter((c) => c.type === (credit ? "income" : "expense"));
+  const changed =
+    note.trim() !== (item.transaction.description ?? "") ||
+    categoryId !== (item.transaction.category_id ?? "");
 
   const run = (action: () => Promise<{ ok: boolean; error?: string }>) =>
     startTransition(async () => {
@@ -145,15 +148,12 @@ function PaymentRow({ item, categories }: { item: PaymentAsk; categories: Catego
             disabled={pending || (!note.trim() && !categoryId)}
             className="h-10 shrink-0 rounded-full bg-ember/15 px-4 text-sm font-semibold text-ember transition hover:bg-ember/25 disabled:opacity-50"
           >
-            Save
+            {changed ? "Save" : "Approve"}
           </button>
         </div>
       </form>
 
-      <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-xs text-paper/60">
-          Saved as &ldquo;{item.transaction.description ?? "no description"}&rdquo;
-        </p>
+      <div className="flex justify-end">
         <button
           type="button"
           disabled={pending}

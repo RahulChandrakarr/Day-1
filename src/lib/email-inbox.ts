@@ -2,7 +2,8 @@ import "server-only";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import type { Client } from "pg";
-import { defaultDescription, mailLines, parseBankEmail } from "@/lib/email-parse";
+import { defaultDescription, mailLines, parseBankEmail, type ParsedEmail } from "@/lib/email-parse";
+import { guessCategory } from "@/lib/payment-category";
 import { addDays, APP_TIMEZONE, formatMoney, todayISO } from "@/lib/finance";
 import { getIntegrationKey, withDatabase } from "@/lib/integrations/keys";
 import {
@@ -271,6 +272,66 @@ function replyPushes(replies: NewReply[]): PushPayload[] {
 const istDay = (at: Date) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: APP_TIMEZONE }).format(at);
 
+// Gives a new entry its category: what this payee was last saved as, or else a
+// guess from the name. A category that doesn't exist yet is made.
+async function fileUnderCategory(
+  db: Client,
+  userId: string,
+  transactionId: string,
+  payment: ParsedEmail,
+) {
+  const type = payment.direction === "debit" ? "expense" : "income";
+
+  // Only answers the person has saved are learned from, not earlier guesses
+  const { rows: known } = await db.query<{ id: string }>(
+    `select t.category_id as id
+     from public.finance_inbox i
+     join public.finance_transactions t on t.id = i.transaction_id
+     where i.user_id = $1 and i.status = 'accepted' and i.ask_until is null
+       and lower(i.merchant) = lower($2) and t.type = $3 and t.category_id is not null
+     order by i.received_at desc
+     limit 1`,
+    [userId, payment.merchant, type],
+  );
+
+  let categoryId = known[0]?.id;
+  if (!categoryId) {
+    const guess = guessCategory(payment);
+    const names = [guess.name, ...(guess.aliases ?? [])].map((n) => n.toLowerCase());
+    const find = () =>
+      db.query<{ id: string }>(
+        `select id from public.finance_categories
+         where user_id = $1 and type = $2 and lower(name) = any($3::text[])
+         order by array_position($3::text[], lower(name))
+         limit 1`,
+        [userId, type, names],
+      );
+    categoryId = (await find()).rows[0]?.id;
+    if (!categoryId) {
+      // In whichever chart colour is used least so far
+      await db.query(
+        `insert into public.finance_categories (user_id, name, type, color)
+         select $1, $2, $3, slot
+         from generate_series(1, 8) as slot
+         left join public.finance_categories c
+           on c.user_id = $1 and c.type = $3 and c.color = slot
+         group by slot
+         order by count(c.id), slot
+         limit 1
+         on conflict do nothing`,
+        [userId, guess.name, type],
+      );
+      categoryId = (await find()).rows[0]?.id;
+    }
+  }
+
+  if (categoryId)
+    await db.query(
+      `update public.finance_transactions set category_id = $3 where id = $2 and user_id = $1`,
+      [userId, transactionId, categoryId],
+    );
+}
+
 // New bank alerts in the open inbox, each recorded as an entry
 async function readPayments(
   client: ImapFlow,
@@ -344,7 +405,7 @@ async function readPayments(
        select $1, 'email', $8, $9, $10, $11, $12, $3, $13, $14, $15, $6, $5, $7,
               'accepted', entry.id, true, now() + make_interval(hours => $16)
        from entry
-       returning id`,
+       returning transaction_id`,
       [
         userId,
         parsed.direction === "debit" ? "expense" : "income",
@@ -364,13 +425,15 @@ async function readPayments(
         ASK_FOR_HOURS,
       ],
     );
-    if (inserted.rowCount)
+    if (inserted.rowCount) {
+      await fileUnderCategory(db, userId, inserted.rows[0].transaction_id, parsed);
       recorded.push({
         direction: parsed.direction,
         amount: parsed.amount,
         merchant: parsed.merchant,
         at: sentAt,
       });
+    }
   }
   return recorded;
 }
